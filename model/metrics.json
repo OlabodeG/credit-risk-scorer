@@ -1,0 +1,13 @@
+{
+  "auc": 0.762978154203916,
+  "gini": 0.525956308407832,
+  "ks": 0.39055080962650207,
+  "applicants": 171202,
+  "base_default_rate": 0.08072919708881905,
+  "n_lgb_models": 5,
+  "seeds": [
+    42
+  ],
+  "n_features": 88,
+  "fast_mode": false
+}

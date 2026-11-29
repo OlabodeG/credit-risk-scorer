@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Credit default risk scorer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1c2733;background:#f5f7fb}
+.wrap{max-width:900px;margin:0 auto;padding:18px}
+h1{font-size:26px;margin:6px 0;color:#0f2a52}p.sub{margin:0 0 14px;color:#4a5b70}
+.card{background:#fff;border-radius:12px;padding:18px;box-shadow:0 1px 4px rgba(15,42,82,.1);margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:3px}small{display:block;color:#6a7686;font-size:12px;margin-top:2px}
+input,select{width:100%;padding:9px;border:1px solid #c9d3e0;border-radius:8px;font-size:15px;background:#fff}
+button{border:0;border-radius:8px;padding:11px 18px;font-size:16px;cursor:pointer}
+.go{background:#2a6fdb;color:#fff;font-weight:700}.alt{background:#e6edf8;color:#0f2a52}
+.go:disabled{opacity:.6}.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+#res{display:none}.big{font-size:38px;font-weight:800;color:#0f2a52}
+.band{display:inline-block;padding:3px 12px;border-radius:20px;color:#fff;font-weight:700;margin-left:8px;font-size:15px;vertical-align:middle}
+table{border-collapse:collapse;width:100%;margin-top:10px;font-size:14px}th{background:#0f2a52;color:#fff;text-align:left;padding:8px}td{padding:8px;border-bottom:1px solid #e1e7f0}
+.up{color:#b3261e;font-weight:600}.down{color:#1b7f3b;font-weight:600}
+.disc{font-size:13px;color:#6a7686;margin-top:8px}.err{color:#b3261e;margin-top:8px}details{margin-top:14px}summary{cursor:pointer;font-weight:600;color:#2a6fdb}
+</style></head><body><div class="wrap">
+<h1>Credit default risk scorer</h1>
+<p class="sub">Enter an applicant's details to get an estimated chance of default, a risk band and the main reasons. Built for credit officers. The officer makes the final decision.</p>
+<div class="card"><div class="grid" id="basic"></div>
+<details><summary>More fields (optional)</summary><div class="grid" id="more" style="margin-top:12px"></div></details>
+<div class="row"><label style="font-weight:400;margin:0"><input type="checkbox" id="notemp" style="width:auto"> Applicant is not in employment</label></div>
+<div class="row"><button class="go" id="go">Score applicant</button><button class="alt" id="typ">Fill with a typical applicant</button><button class="alt" id="clr">Clear</button></div>
+<div class="err" id="err"></div></div>
+<div class="card" id="res"><div><span class="big" id="p"></span><span class="band" id="band"></span></div><p id="txt"></p>
+<table><thead><tr><th>Factor</th><th>Value used</th><th>Effect on risk</th><th>Strength</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="disc" id="metrics"></p>
+<p class="disc"><b>Portfolio demo built on a public competition dataset (Home Credit Default Risk). Not for real lending decisions.</b> Nothing you enter is stored. Explanations show what drove the score, not causes.</p>
+</div>
+<script>
+let D=null;const $=id=>document.getElementById(id);
+function mk(f){const w=document.createElement('div');const l=document.createElement('label');l.textContent=f.label;l.htmlFor='f_'+f.col;w.appendChild(l);let el;
+ if(f.kind==='cat'){el=document.createElement('select');D.levels[f.col].forEach(o=>{const op=document.createElement('option');op.value=o;op.textContent=o;el.appendChild(op)})}
+ else{el=document.createElement('input');el.type='number';el.step='any'}
+ el.id='f_'+f.col;w.appendChild(el);if(f.info){const s=document.createElement('small');s.textContent=f.info;w.appendChild(s)}return w}
+function fill(vals){D.fields.forEach(f=>{const el=$('f_'+f.col);const v=vals[f.col];el.value=(v===null||v===undefined)?(f.kind==='cat'?'(unknown)':''):v});$('notemp').checked=false}
+function clr(){fill({})}
+async function init(){const r=await fetch('api/fields');D=await r.json();
+ D.fields.forEach((f,i)=>{(i<D.basic_n?$('basic'):$('more')).appendChild(mk(f))});
+ const m=D.metrics;$('metrics').textContent=`How good is it? Out-of-fold AUC ${m.auc.toFixed(3)} (Gini ${m.gini.toFixed(2)}, KS ${m.ks.toFixed(2)}) on ${m.applicants.toLocaleString()} past applicants the model never trained on.`;fill(D.typical)}
+async function score(){$('err').textContent='';$('go').disabled=true;$('go').textContent='Scoring...';
+ try{const values={};D.fields.forEach(f=>{const v=$('f_'+f.col).value;values[f.col]=(v===''||v==='(unknown)')?null:(f.kind==='cat'?v:Number(v))});
+  const r=await fetch('api/score',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({values,not_employed:$('notemp').checked})});
+  const j=await r.json();if(!r.ok)throw new Error(j.detail||'Something went wrong');
+  $('res').style.display='block';$('p').textContent='Estimated default risk: '+(j.probability*100).toFixed(1)+'%';
+  const b=$('band');b.textContent=j.band;b.style.background=/low/i.test(j.band)?'#1b7f3b':/high/i.test(j.band)?'#b3261e':'#d98a00';
+  $('txt').textContent=`This applicant scores riskier than about ${j.percentile.toFixed(0)}% of past applicants. In testing, applicants in this score band (decile ${j.decile} of 10) actually defaulted ${(j.band_default_rate*100).toFixed(1)}% of the time.`;
+  const tb=$('rows');tb.replaceChildren();j.drivers.forEach(d=>{const tr=document.createElement('tr');
+   [d.label,d.value,d.direction,(d.effect>0?'+':'')+d.effect.toFixed(2)].forEach((t,i)=>{const td=document.createElement('td');td.textContent=t;if(i===2)td.className=d.effect>0?'up':'down';tr.appendChild(td)});tb.appendChild(tr)});
+  $('res').scrollIntoView({behavior:'smooth'})}
+ catch(e){$('err').textContent=e.message}
+ $('go').disabled=false;$('go').textContent='Score applicant'}
+$('go').onclick=score;$('typ').onclick=()=>fill(D.typical);$('clr').onclick=clr;init().catch(e=>{$('err').textContent='Could not load the form. If this is the free host waking up, wait a minute and refresh.'});
+</script></body></html>
