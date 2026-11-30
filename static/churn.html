@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Customer Churn Risk Tool</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f3f6fb;color:#16233b}
+.wrap{max-width:980px;margin:0 auto;padding:22px 16px 60px}h1{margin:0 0 4px;color:#0f2a52;font-size:26px}.sub{color:#51607a;margin:0 0 16px}
+.card{background:#fff;border-radius:14px;padding:20px;box-shadow:0 2px 10px rgba(15,42,82,.08);margin-bottom:16px}
+.tabs{display:flex;gap:8px;margin-bottom:14px}.tab{padding:10px 18px;border-radius:999px;border:2px solid #0f2a52;background:#fff;color:#0f2a52;font-weight:700;cursor:pointer}
+.tab.on{background:#0f2a52;color:#fff}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+label{font-size:13px;font-weight:600;display:block;margin-bottom:3px}small{color:#6b7893;display:block;font-size:11px;margin-top:2px}
+input,select,textarea{width:100%;padding:9px;border:1px solid #c5cfe0;border-radius:8px;font:inherit}
+button{background:#2a6fdb;color:#fff;border:0;padding:11px 20px;border-radius:10px;font-weight:700;cursor:pointer;font-size:15px}
+button.sec{background:#f5b800;color:#0f2a52}button.ghost{background:#fff;color:#2a6fdb;border:2px solid #2a6fdb}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.pill{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:700;font-size:13px}
+.High{background:#fde2e2;color:#b42318}.Medium{background:#fff3cd;color:#8a6100}.Low{background:#dcf5e4;color:#1d7a3e}
+.big{font-size:44px;font-weight:800;color:#0f2a52;line-height:1}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 8px;border-bottom:1px solid #e6ebf4;text-align:left;vertical-align:top}th{background:#eef3fb;color:#0f2a52;position:sticky;top:0}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}.kp div{background:#eef3fb;border-radius:10px;padding:12px}
+.kp b{display:block;font-size:22px;color:#0f2a52}.note{background:#fff8e1;border-left:4px solid #f5b800;padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:14px}
+.scroll{max-height:420px;overflow:auto;border:1px solid #e6ebf4;border-radius:8px}.hide{display:none}.err{color:#b42318;font-weight:600;margin-top:10px}
+details{margin-top:14px}summary{cursor:pointer;font-weight:700;color:#2a6fdb}ul{margin:6px 0 0 18px;padding:0}
+</style></head><body><div class="wrap">
+<h1>Customer Churn Risk Tool</h1>
+<p class="sub">Find which customers are most likely to leave, why, and who to contact first.</p>
+<div class="note"><b>Demo on a public course dataset.</b> Built from 100,000 anonymised telecom customers (GCI World 2026 assignment). It is not a production system. <b>Please do not enter or upload real customer data</b>: nothing is stored, but this is a free demo server.</div>
+<div class="tabs"><button class="tab on" id="t1">One customer</button><button class="tab" id="t2">Customer file</button></div>
+
+<div id="p1" class="card"><div class="grid" id="form"></div>
+<details><summary>More fields (optional)</summary><div class="grid" id="more" style="margin-top:10px"></div></details>
+<small style="margin-top:8px">Leave a field blank and a typical value from the training data is used.</small>
+<div class="row"><button id="go1">Score this customer</button><button class="ghost" id="fill">Fill an example</button></div>
+<div id="e1" class="err"></div><div id="r1" class="hide" style="margin-top:18px"></div></div>
+
+<div id="p2" class="card hide">
+<p style="margin-top:0">Upload a CSV with one row per customer (up to 20,000 rows). Column names must match the template; missing columns use typical values. An ID column (e.g. <code>Customer_ID</code>) is kept in the results.</p>
+<div class="row" style="margin-top:0"><button class="ghost" id="tpl">Download template</button><button class="ghost" id="smp">Download sample file (fake data)</button></div>
+<div class="row"><input type="file" id="file" accept=".csv,.txt" style="max-width:320px"></div>
+<div class="row"><label style="margin:0">Contact the top <b id="pv">10</b>% riskiest customers</label><input type="range" id="pct" min="1" max="50" value="10" style="max-width:240px"></div>
+<div class="row"><button id="go2">Score the file</button></div>
+<div id="e2" class="err"></div><div id="r2" class="hide" style="margin-top:18px"></div></div>
+
+<div class="card" id="about" style="font-size:13px;color:#51607a"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);let M=null,lastRows=null;
+const T1=$('t1'),T2=$('t2');
+function tab(n){T1.classList.toggle('on',n==1);T2.classList.toggle('on',n==2);$('p1').classList.toggle('hide',n!=1);$('p2').classList.toggle('hide',n!=2)}
+T1.onclick=()=>tab(1);T2.onclick=()=>tab(2);
+$('pct').oninput=e=>$('pv').textContent=e.target.value;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+fetch('/api/churn/meta').then(r=>r.json()).then(m=>{M=m;
+ for(const f of m.fields){const d=document.createElement('div');let inp;
+  if(f.kind=='cat')inp=`<select data-c="${f.col}"><option value="">(typical)</option>${f.options.map(o=>`<option>${esc(o)}</option>`).join('')}</select>`;
+  else inp=`<input type="number" step="any" data-c="${f.col}" placeholder="typical: ${+f.typical.toFixed(2)}">`;
+  d.innerHTML=`<label>${esc(f.label)}</label>${inp}${f.info?`<small>${esc(f.info)}</small>`:''}`;(f.key?$('form'):$('more')).appendChild(d)}
+ $('about').innerHTML=`<b>About the model.</b> A gradient-boosted decision-tree model (LightGBM) trained on ${m.n.toLocaleString()} customers, ${Math.round(m.base_rate*100)}% of whom churned. On held-out customers it ranks risk with AUC ${m.test_auc.toFixed(2)}: the riskiest 10% churned about ${Math.round(m.deciles[0]*100)}% of the time versus ${Math.round(m.base_rate*100)}% overall. That is a useful prioritisation signal, not a certainty about any individual. Reasons shown are the factors pushing each customer's score up. Risk bands: High is the top 20% of scores, Medium the next 30%, Low the rest.`});
+$('fill').onclick=()=>{const ex={eqpdays:900,months:8,change_mou:-250,totmrc_Mean:35,rev_Mean:42,mou_Mean:380,hnd_price:60,custcare_Mean:1.5,drop_blk_Mean:9};
+ document.querySelectorAll('[data-c]').forEach(e=>{if(ex[e.dataset.c]!==undefined)e.value=ex[e.dataset.c]})};
+async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||'Something went wrong ('+r.status+')');return j}
+$('go1').onclick=async()=>{$('e1').textContent='';const v={};document.querySelectorAll('[data-c]').forEach(e=>{if(e.value!=='')v[e.dataset.c]=e.tagName=='SELECT'?e.value:parseFloat(e.value)});
+ $('go1').textContent='Scoring…';try{const r=await post('/api/churn/score',{values:v});
+ $('r1').classList.remove('hide');$('r1').innerHTML=`<div class="row" style="margin:0;gap:20px"><div><div class="big">${Math.round(r.prob*100)}%</div><small>estimated churn risk</small></div>
+ <div><span class="pill ${r.band}">${r.band} risk</span><small style="margin-top:6px">Riskier than ${r.percentile}% of customers in the training data.<br>${r.vs_base.toFixed(1)}× the average customer.</small></div></div>
+ <h4 style="margin:16px 0 4px">Main reasons for the score</h4>${r.reasons.length?'<ul>'+r.reasons.map(x=>`<li>${esc(x)}</li>`).join('')+'</ul>':'<small>No single factor stands out.</small>'}
+ ${r.blanks>8?`<small style="margin-top:10px">${r.blanks} fields were left blank, so typical values were used. Fill more fields for a sharper estimate.</small>`:''}`;
+ }catch(e){$('e1').textContent=e.message}$('go1').textContent='Score this customer'};
+function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;a.click()}
+const cols=()=>['Customer_ID',...M.fields.map(f=>f.col)];
+$('tpl').onclick=()=>{if(!M)return;dl('churn_template.csv',cols().join(',')+'\n'+['C0001',...M.fields.map(f=>f.kind=='cat'?M.fields.find(x=>x.col=='area').options[0]:+f.typical.toFixed(2))].join(',')+'\n')};
+$('smp').onclick=()=>{if(!M)return;let s=cols().join(',')+'\n';const rnd=(a,b)=>a+Math.random()*(b-a);
+ for(let i=1;i<=300;i++){s+=['C'+String(i).padStart(4,'0'),...M.fields.map(f=>{if(f.kind=='cat')return f.options[Math.floor(Math.random()*f.options.length)];
+  const t=f.typical,lo=f.lo,hi=f.hi;const x=Math.random()<.5?t+(Math.random()-.5)*(hi-lo)*.3:rnd(lo,hi);return +Math.min(hi,Math.max(lo,x)).toFixed(2)})].join(',')+'\n'}
+ dl('churn_sample_fake.csv',s)};
+$('go2').onclick=async()=>{$('e2').textContent='';const f=$('file').files[0];if(!f){$('e2').textContent='Choose a CSV file first.';return}
+ $('go2').textContent='Scoring…';try{const text=await f.text();const r=await post('/api/churn/batch',{csv:text,contact_pct:+$('pct').value});lastRows=r.rows;
+ const top=r.rows.slice(0,100);$('r2').classList.remove('hide');
+ $('r2').innerHTML=`<div class="kp"><div><b>${r.n.toLocaleString()}</b>customers scored</div><div><b>${r.high.toLocaleString()}</b>High risk</div><div><b>${r.medium.toLocaleString()}</b>Medium risk</div><div><b>${r.low.toLocaleString()}</b>Low risk</div></div>
+ <div class="note" style="background:#eef3fb;border-color:#2a6fdb"><b>Contact list:</b> the top ${r.contact_pct}% (${r.flagged.toLocaleString()} customers). In the training data, a list like this had about <b>${Math.round(r.expected_precision*100)}%</b> who left, versus ${Math.round(r.base_rate*100)}% overall.</div>
+ ${r.missing_columns.length?`<small>Columns not found (typical values used): ${esc(r.missing_columns.join(', '))}</small>`:''}
+ <div class="row"><button id="dlr" class="sec">Download full ranked list (CSV)</button><button id="dlc" class="ghost">Download contact list only</button></div>
+ <h4>Top ${top.length} customers</h4><div class="scroll"><table><tr><th>#</th><th>Customer</th><th>Risk</th><th>Band</th><th>Main reasons</th></tr>${top.map(x=>`<tr><td>${x.rank}</td><td>${esc(x.id)}</td><td>${Math.round(x.prob*100)}%</td><td><span class="pill ${x.band}">${x.band}</span></td><td>${esc(x.reasons)}</td></tr>`).join('')}</table></div>`;
+ const mk=rows=>'rank,customer,churn_risk,band,reasons\n'+rows.map(x=>[x.rank,'"'+x.id.replace(/"/g,'""')+'"',x.prob,x.band,'"'+x.reasons.replace(/"/g,'""')+'"'].join(',')).join('\n');
+ $('dlr').onclick=()=>dl('churn_ranked.csv',mk(r.rows));$('dlc').onclick=()=>dl('churn_contact_list.csv',mk(r.rows.slice(0,r.flagged)));
+ }catch(e){$('e2').textContent=e.message}$('go2').textContent='Score the file'};
+</script></body></html>

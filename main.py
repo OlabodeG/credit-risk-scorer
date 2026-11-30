@@ -154,6 +154,14 @@ def api_score(req: Req, request: Request):
     return res
 
 
+from churn_api import router as churn_router
+app.include_router(churn_router)
+
+
+@app.get("/churn")
+def churn_page(): return FileResponse("static/churn.html")
+
+
 @app.get("/health")
 def health(): return {"ok": True}
 
